@@ -188,7 +188,7 @@ input,select,textarea{border:1px solid var(--line);border-radius:10px;padding:10
 import * as CFG from './config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, memoryLocalCache, collection, doc, setDoc, deleteDoc, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeFirestore, memoryLocalCache, collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 {
 const SEED=[{"cat": "뷰티", "id": "dad", "memo": "1인 5만, 양가 아버님이면 10만", "name": "아버님 헤메", "payer": "공동", "pays": [{"a": 50000, "d": "2028-06-03", "l": "예식 당일", "p": false}], "status": "예정", "vendor": "아뮤르"}, {"cat": "영상", "id": "dvd", "memo": "28만 + VAT 2.8만 = 30.8만. 촬영 13:00~15:30, 추가옵션 없음. 할인(추천인·후기·포스팅·신규고객 추천)은 잔금에서 차감. 후기 2건 필수, 환불 불가", "name": "본식 DVD", "payer": "공동", "pays": [{"a": 100000, "d": "", "l": "계약금", "p": true}, {"a": 208000, "d": "2028-06-03", "l": "잔금 (예식 당일, 할인 전)", "p": false}], "status": "확정", "vendor": "드뉴웨딩 기본형 얼리버드"}, {"cat": "예식장", "id": "food", "memo": "현금 56,000원 기준 (카드 57,000원). 뷔페 계약 아직 안 함. 인원 늘면 당일 추가 정산", "name": "식대 (보증 150명)", "payer": "공동", "pays": [{"a": 840000, "d": "", "l": "뷔페 계약금 (10%)", "p": false}, {"a": 7560000, "d": "2028-06-03", "l": "잔금 (예식 당일)", "p": false}], "status": "예정", "vendor": "국민연금 에메랄드홀"}, {"cat": "예식장", "id": "hall", "memo": "대관 320만 + 연출헬퍼 20만", "name": "웨딩홀 대관", "payer": "공동", "pays": [{"a": 300000, "d": "", "l": "계약금", "p": true}, {"a": 3100000, "d": "2028-05-24", "l": "잔금 (예식 10일 전)", "p": false}], "status": "확정", "vendor": "더블유웨딩 · 국민연금 에메랄드홀"}, {"cat": "촬영", "id": "iphone", "memo": "김*안 계좌로 송금 (2026.12.21). 블로그 후기 1만 캐시백", "name": "아이폰스냅", "payer": "공동", "pays": [{"a": 280000, "d": "2026-12-21", "l": "예약 결제", "p": true}], "status": "확정", "vendor": "어뮤즈스냅 실장"}, {"cat": "뷰티", "id": "makeup", "memo": "2026년 기준 가격", "name": "메이크업 지정 + 리허설", "payer": "신부", "pays": [{"a": 220000, "d": "", "l": "총액", "p": false}], "status": "고민", "vendor": "아뮤르 김*은 or 김*나"}, {"cat": "촬영", "id": "ruel", "memo": "온실·야간 촬영 패스", "name": "루엘 촬영 당일결제", "payer": "공동", "pays": [{"a": 110000, "d": "2027-12-24", "l": "헬퍼", "p": false}, {"a": 330000, "d": "2027-12-24", "l": "원본 구매", "p": false}], "status": "확정", "vendor": "루엘 스튜디오"}, {"cat": "스드메", "id": "sdm", "memo": "드레스 1곳 5벌, 루엘 스튜디오, 아뮤르 헤메(양가 어머님 포함), 본식스냅 더그라피(특가②)", "name": "스드메 프리미엄 패키지", "payer": "공동", "pays": [{"a": 200000, "d": "", "l": "계약금", "p": true}, {"a": 1500000, "d": "2027-12-14", "l": "중도금 (촬영 10일 전)", "p": false}, {"a": 1100000, "d": "2028-05-24", "l": "잔금 (예식 10일 전)", "p": false}], "status": "확정", "vendor": "W웨딩 이*주 플래너"}];
 const CATS=['예식장','스드메','촬영','영상','뷰티','예물·혼수','신혼여행','기타'];
@@ -236,15 +236,22 @@ const logoutHTML=()=>`<p style="font-size:14px;margin-top:14px">${esc(USER?.disp
 function bindLogout(){const b=$('lo')||$('lo2');if(b)b.onclick=async()=>{await signOut(AUTH);location.reload()}}
 
 /* ---------- 리얼복트립 공간 멤버 확인 → 데이터 연결 ---------- */
+function onSpace(s){
+  spaceSeen=true;clearTimeout(spaceTimer);
+  const m=s.exists()?s.data().members?.[ME]:null;
+  if(m?.status==='approved'){if(!loaded&&!connected){connected=true;connect(s.data())}else renderWho(s.data());return}
+  unsubs.forEach(f=>f());unsubs=[];loaded=false;connected=false;
+  gate(m?.status==='pending'?'리얼복트립에 참여 요청을 보냈어요. 수락되면 바로 열려요.':'아직 함께 쓰는 사람으로 등록되지 않았어요.',`<p>리얼복트립에서 참여 요청을 보내고 수락받으면, 웨딩 정산도 같이 쓸 수 있어요.</p><a href="https://aibbookk-arch.github.io/realboktrip/">리얼복트립 열기 →</a>${logoutHTML()}`);bindLogout();
+}
+function spaceErr(e){spaceSeen=true;clearTimeout(spaceTimer);gate('연결에 문제가 있어요: '+errMsg(e)+(e?.code?` (${e.code})`:''),`<button class="sec" onclick="location.reload()">다시 시도</button>${logoutHTML()}`);bindLogout()}
+let spaceSeen=false,spaceTimer=null,connected=false;
 function watchSpace(){
  gate('함께 쓰는 공간 확인 중…');
- const u=onSnapshot(doc(FS,`spaces/${SPACE_CODE}`),s=>{
-  const m=s.exists()?s.data().members?.[ME]:null;
-  if(m?.status==='approved'){if(!loaded&&!unsubs.length)connect(s.data());else renderWho(s.data());return}
-  unsubs.forEach(f=>f());unsubs=[];loaded=false;
-  gate(m?.status==='pending'?'리얼복트립에 참여 요청을 보냈어요. 수락되면 바로 열려요.':'아직 함께 쓰는 사람으로 등록되지 않았어요.',`<p>리얼복트립에서 참여 요청을 보내고 수락받으면, 웨딩 정산도 같이 쓸 수 있어요.</p><a href="https://aibbookk-arch.github.io/realboktrip/">리얼복트립 열기 →</a>${logoutHTML()}`);bindLogout();
- },e=>{gate('연결에 문제가 있어요: '+errMsg(e),`<button class="sec" onclick="location.reload()">다시 시도</button>${logoutHTML()}`);bindLogout()});
- unsubs.push(u);
+ const ref=doc(FS,`spaces/${SPACE_CODE}`);
+ unsubs.push(onSnapshot(ref,onSpace,spaceErr));
+ /* 실시간 연결이 늦으면 한 번 직접 읽어 보기 */
+ spaceTimer=setTimeout(()=>{if(spaceSeen)return;getDoc(ref).then(onSpace,spaceErr);
+   spaceTimer=setTimeout(()=>{if(!spaceSeen)gate('응답이 없어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',`<button class="sec" onclick="location.reload()">다시 시도</button>${logoutHTML()}`),bindLogout()},10000)},6000);
 }
 function renderWho(sp){const ms=Object.values(sp?.members||{}).filter(m=>m.status==='approved').map(m=>m.name).filter(Boolean);$('who').innerHTML=`<span>함께: ${esc(ms.join(', '))}</span><span>· ${esc(USER?.displayName||myName)} 로그인</span><button id="lo2">로그아웃</button>`;bindLogout()}
 function connect(sp){
@@ -309,7 +316,7 @@ document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset.pay)
 if(!CFG.firebaseConfig?.apiKey||!SPACE_CODE)gate('config.js의 Firebase 설정이나 공간 코드가 없어요.');
 else try{
  const app=initializeApp(CFG.firebaseConfig);
- FS=initializeFirestore(app,{localCache:memoryLocalCache(),experimentalAutoDetectLongPolling:true});
+ FS=initializeFirestore(app,{localCache:memoryLocalCache(),experimentalForceLongPolling:true});
  AUTH=getAuth(app);
  onAuthStateChanged(AUTH,u=>{
   if(!u||u.isAnonymous){if(u)signOut(AUTH);USER=null;showLogin();return}
