@@ -301,10 +301,25 @@ function connect(sp){
  unsubs.push(onSnapshot(collection(FS,`spaces/${SPACE_CODE}/wedding`),{includeMetadataChanges:true},s=>{
   clearTimeout(timer);const n={};s.docs.forEach(x=>{const v=x.data();n[x.id]={...v,id:x.id}});items=n;
   if(!s.metadata.fromCache){loaded=true;$('status').textContent=s.metadata.hasPendingWrites?'저장 중…':''}
+  runPatches();
   render()},e=>{clearTimeout(timer);$('status').textContent=errMsg(e)}));
- unsubs.push(onSnapshot(sref(),s=>{budget=s.exists()?(+s.data().budget||0):0;render()},()=>{}));
+ unsubs.push(onSnapshot(sref(),s=>{const d=s.exists()?s.data():{};budget=+d.budget||0;metaDone=d.done||[];metaReady=true;render();runPatches()},()=>{}));
 }
 
+/* ---------- 한 번만 적용하는 기록 업데이트 (Claude가 대신 반영) ---------- */
+let metaDone=[],metaReady=false,patching=false;
+const PATCHES=[
+ {id:'food-deposit-20261231',run(){const it=items.food;if(!it)return null;const pays=(it.pays||[]).map(p=>({...p}));const k=pays.findIndex(p=>/계약금/.test(p.l||''));if(k<0)return null;pays[k]={...pays[k],a:840000,d:'2026-12-31',p:true};
+  const memo=String(it.memo||'').replace('뷔페 계약 아직 안 함. ','')+(String(it.memo||'').includes('12/31 계약금')?'':'\n2026.12.31 피로연 계약 완료(더파티 시청점), 12/31 계약금 84만 입금. 시식 4인 무료(월·화 휴무), 인원 하향 마감 2028.5.2');
+  const{id,...rest}=it;return{id:'food',data:{...rest,status:'확정',vendor:'더파티 시청점 (B1)',memo,pays}}}}
+];
+async function runPatches(){
+ if(patching||!loaded||!metaReady)return;
+ const todo=PATCHES.filter(x=>!metaDone.includes(x.id));if(!todo.length)return;
+ patching=true;
+ try{let n=0;for(const x of todo){const r=x.run();if(!r)continue;await save(r.id,r.data);metaDone=[...metaDone,x.id];n++}
+  if(n){await setDoc(sref(),{budget,done:metaDone});toast('최근 기록을 반영했어요')}}catch(e){}finally{patching=false}
+}
 /* ---------- 화면 ---------- */
 function render(){
  const L=list(),act=L.filter(i=>i.status!=='고민'),may=L.filter(i=>i.status==='고민');
@@ -340,7 +355,7 @@ $('frm').onsubmit=async e=>{e.preventDefault();const f=readForm();if(!f.name)ret
 let delArm=false;$('delBtn').onclick=async()=>{if(!delArm){delArm=true;$('delBtn').textContent='한 번 더 누르면 삭제';setTimeout(()=>{delArm=false;$('delBtn').textContent='삭제'},3000);return}delArm=false;$('delBtn').textContent='삭제';const id=editing;$('dlg').close();try{await deleteDoc(iref(id))}catch(err){toast(errMsg(err))}};
 $('budgetBtn').onclick=()=>{$('bIn').value=budget?budget/10000:'';$('bdlg').showModal()};
 $('bCancel').onclick=()=>$('bdlg').close();
-$('bfrm').onsubmit=async e=>{e.preventDefault();const v=Math.round((+$('bIn').value||0)*10000);$('bdlg').close();try{await setDoc(sref(),{budget:v})}catch(err){toast(errMsg(err))}};
+$('bfrm').onsubmit=async e=>{e.preventDefault();const v=Math.round((+$('bIn').value||0)*10000);$('bdlg').close();try{await setDoc(sref(),{budget:v,done:metaDone})}catch(err){toast(errMsg(err))}};
 
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-f],[data-tog],[data-edit],[data-open],#addBtn,#seedBtn,#seedAll');if(!t)return;
  if(t.id==='addBtn')openForm();
