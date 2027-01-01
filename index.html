@@ -234,7 +234,7 @@ textarea{border:1.5px solid var(--line);border-radius:12px;padding:10px;width:10
 .row .t{height:12px;background:var(--blush);border-radius:99px;overflow:hidden}
 .row .t i{display:block;height:100%;background:var(--wine-2);border-radius:99px}
 .row b{font-weight:700}
-.wl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:12px 0;border-bottom:1px dashed var(--line)}
+.wl{width:100%;background:none;border:0;border-bottom:1px dashed var(--line);text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:12px 0;border-bottom:1px dashed var(--line)}
 .wl .n{font-weight:700;line-height:1.35}.wl .n small{display:block;font-size:13px;color:var(--mute);font-weight:400}
 .wl .a{font-weight:800;text-align:right}
 .seg{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
@@ -248,8 +248,8 @@ textarea{border:1.5px solid var(--line);border-radius:12px;padding:10px;width:10
  <div class="wrap">
   <section class="settle" id="sRes"></section>
   <section class="sec-card"><h2>누가 내기로 했나 <small>확정+예정 기준</small></h2><div class="rows" id="sPayer"></div></section>
-  <section class="sec-card"><h2>낸 돈 기록 <small id="sNeed"></small></h2><div id="sList"></div></section>
-  <p class="rule">정산 기준: ‘공동’ 항목은 반반, ‘신부’·‘신랑’ 항목은 각자 100%. 부모님이 낸 돈은 두 사람 정산에서 빼고 따로 보여줘요. 낸 결제마다 누가 냈는지 골라 두면 자동으로 계산돼요.</p>
+  <section class="sec-card"><h2>결제 기록 <small id="sNeed"></small></h2><div id="sList"></div></section>
+  <p class="rule">정산 기준: ‘공동’ 항목은 반반, ‘신부’·‘신랑’ 항목은 각자 100%. 기록을 누르면 누가·언제·얼마 냈는지 고칠 수 있어요.</p>
  </div>
 </div>
 
@@ -322,10 +322,11 @@ dialog input,dialog select,dialog textarea{border:1.5px solid var(--line);border
 </dialog>
 <dialog id="bydlg">
  <form id="byfrm">
-  <h2>누가 냈어요?</h2>
+  <h2>결제 기록</h2>
   <p class="ph" id="byInfo" style="margin:0;font-size:15px;color:var(--sub)"></p>
-  <div id="byBtns" style="display:grid;gap:8px"></div>
-  <div class="acts"><button type="button" id="byLater">나중에 고를게요</button></div>
+  <div id="byBtns" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"></div>
+  <div class="g2"><label>결제한 날<input id="byDate" type="date"></label><label>결제한 금액(원)<input id="byAmt" type="number" inputmode="numeric" min="0"></label></div>
+  <div class="acts"><button type="button" id="byLater">나중에</button><button class="save" id="bySave">저장</button></div>
  </form>
 </dialog>
 <dialog id="idlg">
@@ -431,15 +432,18 @@ function connect(sp){
 /* ---------- 한 번만 적용하는 기록 업데이트 (Claude가 대신 반영) ---------- */
 let metaDone=[],metaReady=false,patching=false;
 const PATCHES=[
- {id:'food-deposit-20261231',run(){const it=items.food;if(!it)return null;const pays=(it.pays||[]).map(p=>({...p}));const k=pays.findIndex(p=>/계약금/.test(p.l||''));if(k<0)return null;pays[k]={...pays[k],a:840000,d:'2026-12-31',p:true};
+ {id:'food-deposit-20261231',run(){const it=items.food;if(!it)return null;const pays=(it.pays||[]).map(p=>({...p}));const k=pays.findIndex(p=>/계약금/.test(p.l||''));if(k<0)return null;pays[k]={...pays[k],a:840000,d:'2026-12-31',p:true,by:'bride',pd:'2026-12-31'};
   const memo=String(it.memo||'').replace('뷔페 계약 아직 안 함. ','')+(String(it.memo||'').includes('12/31 계약금')?'':'\n2026.12.31 피로연 계약 완료(더파티 시청점), 12/31 계약금 84만 입금. 시식 4인 무료(월·화 휴무), 인원 하향 마감 2028.5.2');
-  const{id,...rest}=it;return{id:'food',data:{...rest,status:'확정',vendor:'더파티 시청점 (B1)',memo,pays}}}}
+  const{id,...rest}=it;return{id:'food',data:{...rest,status:'확정',vendor:'더파티 시청점 (B1)',memo,pays}}}},
+ {id:'all-paid-by-bride-20270101',multi:true,run(){const PD={iphone:'2026-12-21',dvd:'2026-12-22',food:'2026-12-31'};const out=[];
+  Object.values(items).forEach(it=>{let ch=false;const pays=(it.pays||[]).map(p=>{if(p.p&&!p.by){ch=true;return{...p,by:'bride',pd:p.pd||PD[it.id]||''}}return{...p}});if(ch){const{id,...rest}=it;out.push({id,data:{...rest,pays}})}});
+  return out.length?out:null}}
 ];
 async function runPatches(){
  if(patching||!loaded||!metaReady)return;
  const todo=PATCHES.filter(x=>!metaDone.includes(x.id));if(!todo.length)return;
  patching=true;
- try{let n=0;for(const x of todo){const r=x.run();if(!r)continue;await save(r.id,r.data);metaDone=[...metaDone,x.id];n++}
+ try{let n=0;for(const x of todo){const r=x.run();if(!r)continue;for(const y of (Array.isArray(r)?r:[r]))await save(y.id,y.data);metaDone=[...metaDone,x.id];n++}
   if(n){await setDoc(sref(),{done:metaDone},{merge:true});toast('최근 기록을 반영했어요')}}catch(e){}finally{patching=false}
 }
 /* ---------- 계산 ---------- */
@@ -454,7 +458,7 @@ const WD=['일','월','화','수','목','금','토'];
 const fullDate=s=>{const d=pd(s);return d?`${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()} (${WD[d.getDay()]})`:''};
 const names=()=>({bride:info.bride||'신부',groom:info.groom||'신랑'});
 const iga=w=>{const c=String(w).charCodeAt(String(w).length-1);return w+((c>=0xAC00&&c<=0xD7A3&&(c-0xAC00)%28)?'이':'가')};
-const WHO=()=>{const n=names();return[['bride',n.bride],['groom',n.groom],['bp','신부 측 부모님'],['gp','신랑 측 부모님']]};
+const WHO=()=>{const n=names();return[['bride',n.bride],['groom',n.groom]]};
 const whoName=k=>(WHO().find(w=>w[0]===k)||[])[1]||'';
 const allPays=()=>{const o=[];list().forEach(i=>(i.pays||[]).forEach((p,k)=>o.push({i,p,k,a:amt(p)})));return o};
 let info={date:'2028-06-03',time:'14:00',place:'',bride:'',groom:''},bufPct=10,view='vHome',showDone=false;
@@ -510,29 +514,25 @@ function render(){
  renderSettle(act);
 }
 function itemCard(i){const t=tot(i),p=paid(i),o=openSet.has(i.id),e=num(i.est);
- return `<div class="it"><button data-tog="${esc(i.id)}" aria-expanded="${o}"><span class="nm">${esc(i.name)}<span class="pill p${esc(i.status)}">${esc(i.status)}</span></span><span class="tot num">${esc(wonF(t))}</span><span class="sub">${i.vendor?esc(i.vendor)+' · ':''}${esc(i.payer||'공동')}</span><span class="pc">${t&&p?(p>=t?'다 냄':esc(wonF(p))+' 냄'):''}</span><span class="mini"><i style="width:${t?Math.min(100,Math.round(p/t*100)):0}%"></i></span></button>${o?`<div class="det">${e?`<p class="est">처음 예상 ${esc(wonF(e))} → 지금 ${esc(wonF(t))} ${e>t?`<b>(${esc(wonF(e-t))} 아낌)</b>`:e<t?`(${esc(wonF(t-e))} 더 씀)`:''}</p>`:''}${(i.pays||[]).map((q,k)=>`<label class="pay${q.p?' done':''}"><input type="checkbox" data-pay="${esc(i.id)}" data-k="${k}" ${q.p?'checked':''}><span class="pl"><b>${esc(q.l||'결제')}</b><small>${esc(md(q.d))}${q.d&&!q.p?' · '+esc(dd(q.d)):''}</small></span><span class="pa"><span>${esc(wonF(q.a))}</span>${q.p&&q.by?`<small>${esc(whoName(q.by))} 냄</small>`:''}</span></label>`).join('')||'<p class="empty">결제 단계가 없어요</p>'}${i.memo?`<p class="memo">${esc(i.memo)}</p>`:''}<button class="edit" data-edit="${esc(i.id)}">수정</button></div>`:''}</div>`}
+ return `<div class="it"><button data-tog="${esc(i.id)}" aria-expanded="${o}"><span class="nm">${esc(i.name)}<span class="pill p${esc(i.status)}">${esc(i.status)}</span></span><span class="tot num">${esc(wonF(t))}</span><span class="sub">${i.vendor?esc(i.vendor)+' · ':''}${esc(i.payer||'공동')}</span><span class="pc">${t&&p?(p>=t?'다 냄':esc(wonF(p))+' 냄'):''}</span><span class="mini"><i style="width:${t?Math.min(100,Math.round(p/t*100)):0}%"></i></span></button>${o?`<div class="det">${e?`<p class="est">처음 예상 ${esc(wonF(e))} → 지금 ${esc(wonF(t))} ${e>t?`<b>(${esc(wonF(e-t))} 아낌)</b>`:e<t?`(${esc(wonF(t-e))} 더 씀)`:''}</p>`:''}${(i.pays||[]).map((q,k)=>`<label class="pay${q.p?' done':''}"><input type="checkbox" data-pay="${esc(i.id)}" data-k="${k}" ${q.p?'checked':''}><span class="pl"><b>${esc(q.l||'결제')}</b><small>${esc(md(q.d))}${q.d&&!q.p?' · '+esc(dd(q.d)):''}</small></span><span class="pa"><span>${esc(wonF(q.a))}</span>${q.p?`<small>${q.by?esc(whoName(q.by))+' · ':''}${q.pd?esc(md(q.pd))+' 냄':'냄'}</small>`:''}</span></label>`).join('')||'<p class="empty">결제 단계가 없어요</p>'}${i.memo?`<p class="memo">${esc(i.memo)}</p>`:''}<button class="edit" data-edit="${esc(i.id)}">수정</button></div>`:''}</div>`}
 
-/* ---------- 정산 ---------- */
+/* ---------- 정산 (복경·진형 둘만) ---------- */
 function renderSettle(act){
- const n=names(),share={bride:0,groom:0},paidBy={bride:0,groom:0,bp:0,gp:0},need=[];
- const ROLE={'신부':'bride','신랑':'groom','신부 측 부모님':'bp','신랑 측 부모님':'gp'};
- act.forEach(i=>(i.pays||[]).forEach((p,k)=>{if(!p.p)return;const a=amt(p),role=ROLE[i.payer]||'both';
-  if(!p.by){need.push({i,p,k,a});return}
-  paidBy[p.by]=(paidBy[p.by]||0)+a;
-  if(p.by==='bp'||p.by==='gp')return; /* 부모님 지원은 두 사람 정산에서 제외 */
-  if(role==='bride')share.bride+=a;else if(role==='groom')share.groom+=a;else if(role==='both'){share.bride+=a/2;share.groom+=a/2}
-  else{/* 부모님 몫인데 두 사람이 냄 → 반반 */share.bride+=a/2;share.groom+=a/2}
+ const n=names(),share={bride:0,groom:0},paidBy={bride:0,groom:0},need=[],rec=[];
+ const ROLE={'신부':'bride','신랑':'groom'};
+ act.forEach(i=>(i.pays||[]).forEach((p,k)=>{if(!p.p)return;const a=amt(p),x={i,p,k,a};
+  if(p.by!=='bride'&&p.by!=='groom'){need.push(x);return}
+  rec.push(x);paidBy[p.by]+=a;
+  const r=ROLE[i.payer];if(r)share[r]+=a;else{share.bride+=a/2;share.groom+=a/2}
  }));
  const diff=Math.round(paidBy.bride-share.bride);
- $('sRes').innerHTML=(!paidBy.bride&&!paidBy.groom?`<div class="res">아직 계산할 기록이 없어요</div><p>아래 ‘낸 돈 기록’에서 결제마다 누가 냈는지 골라 주세요</p>`:Math.abs(diff)<1?`<div class="res">지금은 <b>딱 맞아요</b></div><p>두 사람이 낸 돈이 각자 몫과 같아요</p>`:diff>0?`<div class="res">${esc(n.groom)} → ${esc(n.bride)}<br><b>${esc(wonF(diff))}</b> 보내면 맞아요</div>`:`<div class="res">${esc(n.bride)} → ${esc(n.groom)}<br><b>${esc(wonF(-diff))}</b> 보내면 맞아요</div>`)+
-  `<div class="pp"><div><span>${esc(iga(n.bride))} 낸 돈</span><b>${esc(wonF(paidBy.bride))}</b><small>몫 ${esc(wonF(Math.round(share.bride)))}</small></div><div><span>${esc(iga(n.groom))} 낸 돈</span><b>${esc(wonF(paidBy.groom))}</b><small>몫 ${esc(wonF(Math.round(share.groom)))}</small></div>${paidBy.bp||paidBy.gp?`<div><span>신부 측 부모님 지원</span><b>${esc(wonF(paidBy.bp))}</b></div><div><span>신랑 측 부모님 지원</span><b>${esc(wonF(paidBy.gp))}</b></div>`:''}</div>`+
+ $('sRes').innerHTML=(!rec.length?`<div class="res">아직 계산할 기록이 없어요</div><p>아래에서 결제마다 누가 냈는지 골라 주세요</p>`:Math.abs(diff)<1?`<div class="res">지금은 <b>딱 맞아요</b></div>`:diff>0?`<div class="res">${esc(n.groom)} → ${esc(n.bride)}<br><b>${esc(wonF(diff))}</b> 보내면 맞아요</div>`:`<div class="res">${esc(n.bride)} → ${esc(n.groom)}<br><b>${esc(wonF(-diff))}</b> 보내면 맞아요</div>`)+
+  `<div class="pp"><div><span>${esc(iga(n.bride))} 낸 돈</span><b>${esc(wonF(paidBy.bride))}</b><small>내야 할 몫 ${esc(wonF(Math.round(share.bride)))}</small></div><div><span>${esc(iga(n.groom))} 낸 돈</span><b>${esc(wonF(paidBy.groom))}</b><small>내야 할 몫 ${esc(wonF(Math.round(share.groom)))}</small></div></div>`+
   (need.length?`<p style="color:#c0392b;font-weight:700">누가 냈는지 안 고른 결제 ${need.length}건(${esc(wonF(need.reduce((a,x)=>a+x.a,0)))})은 계산에서 빠져 있어요</p>`:'');
- const m={};act.forEach(i=>{const k=i.payer||'공동';m[k]=(m[k]||0)+tot(i)});const ks=Object.keys(m).filter(k=>m[k]).sort((a,b)=>m[b]-m[a]);const mx=Math.max(1,...ks.map(k=>m[k]));
- $('sPayer').innerHTML=ks.length?ks.map(k=>`<div class="row"><span>${esc(k)}</span><span class="t"><i style="width:${Math.round(m[k]/mx*100)}%"></i></span><b class="num">${esc(wonF(m[k]))}</b></div>`).join(''):'<p class="empty">아직 없어요</p>';
- const paidList=[];act.forEach(i=>(i.pays||[]).forEach((p,k)=>{if(p.p)paidList.push({i,p,k,a:amt(p)})}));
- paidList.sort((a,b)=>(!a.p.by)-(!b.p.by)||(b.p.d||'').localeCompare(a.p.d||''));
- $('sNeed').textContent=need.length?`${need.length}건 고르기 필요`:'';
- $('sList').innerHTML=paidList.length?paidList.map(x=>`<div class="wl${x.p.by?'':' need'}"><span class="n">${esc(x.i.name)} · ${esc(x.p.l||'결제')}<small>${x.p.by?esc(md(x.p.d)):'누가 냈는지 골라 주세요'}</small></span><span class="a num">${esc(wonF(x.a))}</span><div class="seg">${WHO().map(([k,v])=>`<button data-by="${k}" data-id="${esc(x.i.id)}" data-k="${x.k}" aria-pressed="${x.p.by===k}">${esc(v)}</button>`).join('')}</div></div>`).join(''):'<p class="empty">아직 낸 결제가 없어요</p>';
+ $('sPayer').parentElement.hidden=true;
+ const all=[...need,...rec.sort((a,b)=>(b.p.pd||b.p.d||'').localeCompare(a.p.pd||a.p.d||''))];
+ $('sNeed').textContent=need.length?`${need.length}건 고르기 필요`:`${rec.length}건`;
+ $('sList').innerHTML=all.length?all.map(x=>`<button class="wl${x.p.by?'':' need'}" data-rec="${esc(x.i.id)}" data-k="${x.k}"><span class="n">${esc(x.i.name)} · ${esc(x.p.l||'결제')}<small>${x.p.by?`${esc(whoName(x.p.by))} · ${x.p.pd?esc(fullDate(x.p.pd)):'날짜 미입력'}`:'누가 냈는지 눌러서 골라 주세요'}</small></span><span class="a num">${esc(wonF(x.a))}</span></button>`).join(''):'<p class="empty">아직 낸 결제가 없어요</p>';
 }
 
 /* ---------- 탭 ---------- */
@@ -543,8 +543,8 @@ $('showDone').onclick=()=>{showDone=!showDone;render()};
 
 /* ---------- 입력 창 ---------- */
 $('fCat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');$('qCat').innerHTML=$('fCat').innerHTML;$('qCat').value='기타';
-function payRow(p={}){const d=document.createElement('div');d.className='prow';d.dataset.by=p.by||'';d.innerHTML=`<input aria-label="단계" placeholder="계약금" value="${esc(p.l||'')}"><input aria-label="금액(원)" type="number" inputmode="numeric" placeholder="금액(원)" value="${esc(p.a??'')}"><input class="pd" aria-label="날짜" type="date" value="${esc(p.d||'')}"><input type="checkbox" aria-label="지불 완료" ${p.p?'checked':''}><button type="button" class="x" aria-label="단계 삭제">×</button>`;$('pRows').append(d)}
-function readForm(){return{name:$('fName').value.trim(),cat:$('fCat').value,status:$('fStatus').value,vendor:$('fVendor').value.trim(),payer:$('fPayer').value,est:num($('fEst').value)||0,memo:$('fMemo').value.trim(),pays:[...$('pRows').children].map(r=>{const f=r.querySelectorAll('input'),o={l:f[0].value.trim(),a:num(f[1].value),d:f[2].value,p:f[3].checked};if(o.p&&r.dataset.by)o.by=r.dataset.by;return o}).filter(p=>p.l||p.a)}}
+function payRow(p={}){const d=document.createElement('div');d.className='prow';d.dataset.by=p.by||'';d.dataset.pd=p.pd||'';d.innerHTML=`<input aria-label="단계" placeholder="계약금" value="${esc(p.l||'')}"><input aria-label="금액(원)" type="number" inputmode="numeric" placeholder="금액(원)" value="${esc(p.a??'')}"><input class="pd" aria-label="날짜" type="date" value="${esc(p.d||'')}"><input type="checkbox" aria-label="지불 완료" ${p.p?'checked':''}><button type="button" class="x" aria-label="단계 삭제">×</button>`;$('pRows').append(d)}
+function readForm(){return{name:$('fName').value.trim(),cat:$('fCat').value,status:$('fStatus').value,vendor:$('fVendor').value.trim(),payer:$('fPayer').value,est:num($('fEst').value)||0,memo:$('fMemo').value.trim(),pays:[...$('pRows').children].map(r=>{const f=r.querySelectorAll('input'),o={l:f[0].value.trim(),a:num(f[1].value),d:f[2].value,p:f[3].checked};if(o.p&&r.dataset.by)o.by=r.dataset.by;if(o.p&&r.dataset.pd)o.pd=r.dataset.pd;return o}).filter(p=>p.l||p.a)}}
 function openForm(it){editing=it?.id||null;$('dlgT').textContent=editing?'항목 수정':'항목 추가';$('fName').value=it?.name||'';$('fCat').value=it?.cat||'기타';$('fStatus').value=it?.status||'확정';$('fVendor').value=it?.vendor||'';$('fPayer').value=it?.payer||'공동';$('fEst').value=num(it?.est)||'';$('fMemo').value=it?.memo||'';$('pRows').innerHTML='';(it?.pays?.length?it.pays:[{}]).forEach(payRow);$('delBtn').hidden=!editing;$('fErr').textContent='';if(!$('dlg').open)$('dlg').showModal()}
 $('addPay').onclick=()=>payRow();
 $('pRows').onclick=e=>{if(e.target.classList.contains('x'))e.target.parentElement.remove()};
@@ -558,23 +558,28 @@ $('fab').onclick=()=>{$('qfrm').reset();$('qCat').value='기타';$('qdlg').showM
 $('qCancel').onclick=()=>$('qdlg').close();
 $('qfrm').onsubmit=async e=>{e.preventDefault();const a=num($('qAmt').value);if(!$('qName').value.trim()||!a)return toast('이름과 금액을 적어 주세요');
  const id='i'+Date.now().toString(36),d={name:$('qName').value.trim(),cat:$('qCat').value,status:$('qStatus').value,vendor:'',payer:'공동',memo:'',pays:[{l:'결제',a,d:$('qDate').value,p:$('qPaid').checked}]};
- $('qdlg').close();try{await save(id,d);toast('추가했어요');if($('qPaid').checked)askBy(id,0)}catch(err){toast(errMsg(err))}};
-/* 누가 냈어요? */
-let byTarget=null;
-function askBy(id,k){const it=items[id];const p=it?.pays?.[k];if(!p&&!id)return;byTarget={id,k};$('byInfo').textContent=`${it?.name||''} · ${p?.l||'결제'} · ${wonF(p?.a)}`;$('byBtns').innerHTML=WHO().map(([k2,v])=>`<button type="button" class="chip" style="min-height:52px;font-size:16px" data-pick="${k2}">${esc(v)}</button>`).join('');$('bydlg').showModal()}
+ $('qdlg').close();try{await save(id,d);toast('추가했어요');if($('qPaid').checked)setTimeout(()=>askBy(id,0),700)}catch(err){toast(errMsg(err))}};
+/* 결제 기록: 누가·언제·얼마 */
+let byTarget=null,byPick='';
+function askBy(id,k){const it=items[id],p=it?.pays?.[k]||{};byTarget={id,k};byPick=p.by||'';
+ $('byInfo').textContent=`${it?.name||''} · ${p.l||'결제'}`;$('byDate').value=p.pd||todayStr();$('byAmt').value=num(p.a)||'';drawBy();$('bydlg').showModal()}
+function drawBy(){$('byBtns').innerHTML=WHO().map(([k,v])=>`<button type="button" class="chip" style="min-height:52px;font-size:17px" data-pick="${k}" aria-pressed="${byPick===k}">${esc(v)}</button>`).join('')}
 $('byLater').onclick=()=>$('bydlg').close();
-$('byBtns').onclick=e=>{const b=e.target.closest('[data-pick]');if(!b||!byTarget)return;setBy(byTarget.id,byTarget.k,b.dataset.pick);$('bydlg').close()};
-async function setBy(id,k,by,tries=0){const it=items[id];if(!it){if(tries<5)setTimeout(()=>setBy(id,k,by,tries+1),500);return}const pays=(it.pays||[]).map(p=>({...p}));if(!pays[k])return;pays[k].by=by;pays[k].p=true;const{id:_,...rest}=it;try{await save(id,{...rest,pays})}catch(err){toast(errMsg(err))}}
+$('byBtns').onclick=e=>{const b=e.target.closest('[data-pick]');if(!b)return;byPick=b.dataset.pick;drawBy()};
+$('byfrm').onsubmit=e=>{e.preventDefault();if(!byTarget)return;if(!byPick)return toast('누가 냈는지 골라 주세요');setBy(byTarget.id,byTarget.k,{by:byPick,pd:$('byDate').value,a:num($('byAmt').value)});$('bydlg').close()};
+async function setBy(id,k,patch,tries=0){const it=items[id];if(!it){if(tries<5)setTimeout(()=>setBy(id,k,patch,tries+1),500);return}const pays=(it.pays||[]).map(p=>({...p}));if(!pays[k])return;
+ pays[k]={...pays[k],p:true,by:patch.by??pays[k].by,pd:patch.pd||pays[k].pd||todayStr()};if(patch.a)pays[k].a=patch.a;
+ const{id:_,...rest}=it;try{await save(id,{...rest,pays})}catch(err){toast(errMsg(err))}}
 /* 예식 정보·예산 */
 function openInfo(){$('iDate').value=info.date||'2028-06-03';$('iTime').value=info.time||'';$('iPlace').value=info.place||'';$('iBride').value=info.bride||'';$('iGroom').value=info.groom||'';$('iBudget').value=budget?budget/10000:'';$('iBuf').value=bufPct;$('idlg').showModal()}
 $('infoBtn').onclick=openInfo;$('iCancel').onclick=()=>$('idlg').close();
 $('ifrm').onsubmit=async e=>{e.preventDefault();const ni={date:$('iDate').value,time:$('iTime').value,place:$('iPlace').value.trim(),bride:$('iBride').value.trim(),groom:$('iGroom').value.trim()};const b=Math.round((+$('iBudget').value||0)*10000),bp=Math.min(50,Math.max(0,num($('iBuf').value)));
  $('idlg').close();info=ni;budget=b;bufPct=bp;render();try{await setDoc(sref(),{info:ni,budget:b,buf:bp},{merge:true})}catch(err){toast(errMsg(err))}};
 
-document.addEventListener('click',async e=>{const t=e.target.closest('[data-f],[data-tog],[data-edit],[data-open],[data-by],[data-act],[data-tabgo],#seedBtn,#seedAll');if(!t)return;
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-f],[data-tog],[data-edit],[data-open],[data-rec],[data-act],[data-tabgo],#seedBtn,#seedAll');if(!t)return;
  if(t.dataset.act==='info')openInfo();
  else if(t.dataset.tabgo)go(t.dataset.tabgo);
- else if(t.dataset.by)setBy(t.dataset.id,+t.dataset.k,t.dataset.by);
+ else if(t.dataset.rec)askBy(t.dataset.rec,+t.dataset.k);
  else if(t.id==='seedAll'){t.disabled=true;try{const b=writeBatch(FS);SEED.forEach(({id,...d})=>b.set(iref(id),{...d,by:USER?.displayName||myName,at:Date.now()}));await b.commit();toast('항목을 넣었어요')}catch(err){t.disabled=false;toast(errMsg(err))}}
  else if(t.id==='seedBtn'){let S;try{S=JSON.parse($('seedTx').value);if(!Array.isArray(S))throw 0}catch(err){return toast('붙여 넣은 내용이 올바르지 않아요')}t.disabled=true;try{const b=writeBatch(FS);S.slice(0,200).filter(x=>x&&x.id&&x.name).forEach(({id,...d})=>b.set(iref(id),{...d,by:USER?.displayName||myName,at:Date.now()}));await b.commit();toast('항목을 넣었어요')}catch(err){t.disabled=false;toast(errMsg(err))}}
  else if(t.dataset.f){filter=t.dataset.f;render()}
@@ -582,7 +587,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-f],[
  else if(t.dataset.edit)openForm(items[t.dataset.edit]);
  else if(t.dataset.open){openSet.add(t.dataset.open);filter='전체';go('vItems');render();document.querySelector(`[data-tog="${CSS.escape(t.dataset.open)}"]`)?.scrollIntoView({block:'center'})}
 });
-document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset.pay)return;const it=items[t.dataset.pay];if(!it)return;const k=+t.dataset.k;const pays=(it.pays||[]).map(p=>({...p}));pays[k].p=t.checked;if(!t.checked)delete pays[k].by;const{id,...rest}=it;try{await save(id,{...rest,pays});if(t.checked)askBy(id,k)}catch(err){t.checked=!t.checked;toast(errMsg(err))}});
+document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset.pay)return;const it=items[t.dataset.pay];if(!it)return;const k=+t.dataset.k;const pays=(it.pays||[]).map(p=>({...p}));pays[k].p=t.checked;if(!t.checked){delete pays[k].by;delete pays[k].pd}const{id,...rest}=it;try{await save(id,{...rest,pays});if(t.checked)askBy(id,k)}catch(err){t.checked=!t.checked;toast(errMsg(err))}});
 
 /* ---------- 시작 ---------- */
 if(!CFG.firebaseConfig?.apiKey||!SPACE_CODE)gate('config.js의 Firebase 설정이나 공간 코드가 없어요.');
